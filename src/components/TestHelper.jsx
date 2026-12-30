@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import axios from 'axios';
 
-const API = import.meta.env.VITE_API_URL || 'http://localhost:5000';
+const API = 'https://aria-voice-agent-backend-4zoc.onrender.com';
 
 export default function TestHelper({ onDataChange }) {
   const [orders, setOrders] = useState([]);
