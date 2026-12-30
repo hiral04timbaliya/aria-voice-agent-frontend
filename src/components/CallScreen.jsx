@@ -25,8 +25,11 @@ export default function CallScreen({ settings, onDataChange }) {
   const historyRef = useRef([]);
 
   useEffect(() => {
+    // Preload voices
     window.speechSynthesis.getVoices();
-    window.speechSynthesis.onvoiceschanged = () => window.speechSynthesis.getVoices();
+    window.speechSynthesis.onvoiceschanged = () => {
+      window.speechSynthesis.getVoices();
+    };
     return () => {
       isActiveRef.current = false;
       if (vadLoopRef.current) cancelAnimationFrame(vadLoopRef.current);
@@ -146,7 +149,7 @@ export default function CallScreen({ settings, onDataChange }) {
     const t0 = Date.now();
     try {
       const fd = new FormData();
-      fd.append('audio', blob, 'audio.webm');
+      fd.append('audio', blob, 'audio/webm');
       let sttLang = 'hi';
       if (settings.language === 'en') sttLang = 'en';
       fd.append('language', sttLang);
@@ -231,6 +234,67 @@ export default function CallScreen({ settings, onDataChange }) {
     }
   };
 
+  // 🔥 ULTRA-STRONG BROWSER VOICE PICKER
+  const pickBrowserVoice = (lang, gender) => {
+    const voices = window.speechSynthesis.getVoices();
+    console.log('🔊 Available voices:', voices.map(v => `${v.name} (${v.lang})`).join(', '));
+    console.log('🎯 Target:', gender, '| lang:', lang);
+
+    const isHindi = lang === 'hi' || lang === 'hinglish';
+    const targetPrefix = isHindi ? 'hi' : 'en';
+
+    // Female voice names (Windows/Mac/Chrome)
+    const femaleNames = [
+      'Google हिन्दी', 'Google Hindi',
+      'Microsoft Swara', 'Microsoft Heera', 'Microsoft Kalpana',
+      'Swara', 'Heera', 'Kalpana', 'Veena', 'Neerja',
+      'Google UK English Female', 'Google US English',
+      'Samantha', 'Karen', 'Victoria', 'Fiona', 'Moira', 'Tessa',
+      'Microsoft Zira', 'Microsoft Eva', 'Microsoft Hazel', 'Microsoft Linda'
+    ];
+
+    // Male voice names
+    const maleNames = [
+      'Google UK English Male', 'Google US English Male',
+      'Microsoft Ravi', 'Microsoft Hemant', 'Microsoft Madhur', 'Microsoft Prabhat',
+      'Ravi', 'Hemant', 'Madhur', 'Prabhat',
+      'Microsoft Mark', 'Microsoft David', 'Microsoft George', 'Microsoft Ryan',
+      'Daniel', 'Alex', 'Fred', 'Tom', 'Oliver', 'Arthur'
+    ];
+
+    const names = gender === 'male' ? maleNames : femaleNames;
+    let chosen = null;
+
+    // 1. Try matching female/male name in target language
+    for (const n of names) {
+      chosen = voices.find(v => v.name.includes(n) && v.lang.toLowerCase().startsWith(targetPrefix));
+      if (chosen) { console.log('🎯 Matched:', chosen.name, chosen.lang); return chosen; }
+    }
+
+    // 2. Try ANY voice with gender keyword in target language
+    if (gender === 'male') {
+      chosen = voices.find(v => v.lang.toLowerCase().startsWith(targetPrefix) && 
+        (v.name.toLowerCase().includes('male') && !v.name.toLowerCase().includes('female') || 
+         v.name.toLowerCase().includes('man') || 
+         ['ravi','hemant','madhur','prabhat','mark','david','daniel','alex','fred','tom'].some(n => v.name.toLowerCase().includes(n))));
+      if (chosen) { console.log('🎯 Male keyword:', chosen.name, chosen.lang); return chosen; }
+    } else {
+      chosen = voices.find(v => v.lang.toLowerCase().startsWith(targetPrefix) && 
+        (v.name.toLowerCase().includes('female') || 
+         v.name.toLowerCase().includes('woman') || 
+         ['swara','heera','kalpana','neerja','veena','zira','eva','samantha','karen','fiona','victoria'].some(n => v.name.toLowerCase().includes(n))));
+      if (chosen) { console.log('🎯 Female keyword:', chosen.name, chosen.lang); return chosen; }
+    }
+
+    // 3. Fallback: any voice in target language
+    chosen = voices.find(v => v.lang.toLowerCase().startsWith(targetPrefix));
+    if (chosen) { console.log('⚠️ Fallback lang voice:', chosen.name, chosen.lang); return chosen; }
+
+    // 4. Last resort
+    console.log('⚠️ No match, using first voice');
+    return voices[0];
+  };
+
   const speak = async (text, onDone) => {
     setStatus('speaking');
     isSpeakingRef.current = true;
@@ -249,60 +313,35 @@ export default function CallScreen({ settings, onDataChange }) {
       });
       if (ttsRes.data.audio_base64) {
         const mime = ttsRes.data.mime || 'audio/mpeg';
-        console.log('🔊 Playing:', ttsRes.data.speaker, mime);
+        console.log('🔊 Playing (server):', ttsRes.data.provider, ttsRes.data.speaker, mime);
         const audio = new Audio(`data:${mime};base64,${ttsRes.data.audio_base64}`);
         audio.playbackRate = settings.speed;
         await new Promise(res => { audio.onended = res; audio.onerror = res; audio.play(); });
       } else {
-        // 🔥 BROWSER FALLBACK — FORCE FEMALE/MALE VOICE
+        // 🔥 BROWSER FALLBACK — FORCE FEMALE VOICE
         const gender = ttsRes.data.voice_gender || (['abhijit', 'karun', 'hitesh'].includes(settings.voice) ? 'male' : 'female');
         console.log('🔊 Browser fallback → gender:', gender);
         const utter = new SpeechSynthesisUtterance(cleanText);
         utter.rate = settings.speed;
-
-        const voices = window.speechSynthesis.getVoices();
-        const isHindi = settings.language === 'hi' || settings.language === 'hinglish';
-        const targetPrefix = isHindi ? 'hi' : 'en';
-
-        const femaleNames = ['Google हिन्दी', 'Google Hindi', 'Microsoft Swara', 'Microsoft Heera', 'Swara', 'Heera', 'Google UK English Female', 'Google US English', 'Samantha', 'Karen', 'Neerja', 'Kalpana', 'Veena', 'Victoria', 'Fiona'];
-        const maleNames = ['Google UK English Male', 'Google US English Male', 'Microsoft Ravi', 'Microsoft Hemant', 'Madhur', 'Prabhat', 'Ravi', 'Hemant', 'Mark', 'David', 'Daniel', 'Alex'];
-
-        const names = gender === 'male' ? maleNames : femaleNames;
-        let chosen = null;
-
-        // Try matching voice in target language first
-        for (const n of names) {
-          chosen = voices.find(v => v.name.includes(n) && v.lang.toLowerCase().startsWith(targetPrefix));
-          if (chosen) break;
-        }
-        // Try any voice in target language
-        if (!chosen) {
-          chosen = voices.find(v => v.lang.toLowerCase().startsWith(targetPrefix));
-        }
-        // Last resort
-        if (!chosen) chosen = voices[0];
-
+        const chosen = pickBrowserVoice(settings.language, gender);
         if (chosen) {
           utter.voice = chosen;
           utter.lang = chosen.lang;
-          console.log('🎯 Chosen browser voice:', chosen.name, chosen.lang);
         } else {
-          utter.lang = isHindi ? 'hi-IN' : 'en-IN';
+          utter.lang = settings.language === 'hi' || settings.language === 'hinglish' ? 'hi-IN' : 'en-IN';
         }
-
-        // HIGH PITCH for female, LOW pitch for male
-        utter.pitch = gender === 'male' ? 0.4 : 1.6;
+        // 🔥 CRITICAL: pitch FORCE
+        utter.pitch = gender === 'male' ? 0.4 : 1.8;
         utter.volume = 1.0;
-
         await new Promise(res => { utter.onend = res; utter.onerror = res; speechSynthesis.speak(utter); });
       }
     } catch (e) {
       console.error('TTS err:', e);
       const utter = new SpeechSynthesisUtterance(cleanText);
       utter.rate = settings.speed;
-      const isMale = ['abhijit', 'karun', 'hitesh'].includes(settings.voice);
       utter.lang = 'hi-IN';
-      utter.pitch = isMale ? 0.4 : 1.6;
+      const isMale = ['abhijit', 'karun', 'hitesh'].includes(settings.voice);
+      utter.pitch = isMale ? 0.4 : 1.8;
       speechSynthesis.speak(utter);
     }
 
