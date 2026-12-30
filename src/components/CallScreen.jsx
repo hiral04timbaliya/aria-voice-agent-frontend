@@ -18,7 +18,7 @@ export default function CallScreen({ settings, onDataChange }) {
   const streamRef = useRef(null);
   const isSpeakingRef = useRef(false);
   const isActiveRef = useRef(false);
-  const isProcessingRef = useRef(false); // 🆕 prevent duplicate
+  const isProcessingRef = useRef(false);
   const audioCtxRef = useRef(null);
   const analyserRef = useRef(null);
   const vadLoopRef = useRef(null);
@@ -78,7 +78,7 @@ export default function CallScreen({ settings, onDataChange }) {
 
   const startListeningLoop = () => {
     if (!isActiveRef.current || isSpeakingRef.current || isProcessingRef.current) return;
-    if (mediaRecorder.current?.state === 'recording') return; // 🆕 prevent duplicate
+    if (mediaRecorder.current?.state === 'recording') return;
     const stream = streamRef.current;
     if (!stream) return;
 
@@ -109,7 +109,7 @@ export default function CallScreen({ settings, onDataChange }) {
     let silenceStart = null;
     let speechDetected = false;
     const threshold = 10;
-    const silenceDuration = 800;  // 🆕 faster: 0.8s silence
+    const silenceDuration = 800;
     const maxWait = 6000;
 
     const checkVolume = () => {
@@ -140,7 +140,7 @@ export default function CallScreen({ settings, onDataChange }) {
   };
 
   const processAudio = async (blob) => {
-    if (isProcessingRef.current) return; // 🆕 prevent dup
+    if (isProcessingRef.current) return;
     isProcessingRef.current = true;
     setStatus('thinking');
     const t0 = Date.now();
@@ -254,10 +254,46 @@ export default function CallScreen({ settings, onDataChange }) {
         audio.playbackRate = settings.speed;
         await new Promise(res => { audio.onended = res; audio.onerror = res; audio.play(); });
       } else {
-        const gender = ttsRes.data.voice_gender || 'female';
+        // 🔥 BROWSER FALLBACK — FORCE FEMALE/MALE VOICE
+        const gender = ttsRes.data.voice_gender || (['abhijit', 'karun', 'hitesh'].includes(settings.voice) ? 'male' : 'female');
+        console.log('🔊 Browser fallback → gender:', gender);
         const utter = new SpeechSynthesisUtterance(cleanText);
         utter.rate = settings.speed;
-        utter.pitch = gender === 'male' ? 0.4 : 1.5;
+
+        const voices = window.speechSynthesis.getVoices();
+        const isHindi = settings.language === 'hi' || settings.language === 'hinglish';
+        const targetPrefix = isHindi ? 'hi' : 'en';
+
+        const femaleNames = ['Google हिन्दी', 'Google Hindi', 'Microsoft Swara', 'Microsoft Heera', 'Swara', 'Heera', 'Google UK English Female', 'Google US English', 'Samantha', 'Karen', 'Neerja', 'Kalpana', 'Veena', 'Victoria', 'Fiona'];
+        const maleNames = ['Google UK English Male', 'Google US English Male', 'Microsoft Ravi', 'Microsoft Hemant', 'Madhur', 'Prabhat', 'Ravi', 'Hemant', 'Mark', 'David', 'Daniel', 'Alex'];
+
+        const names = gender === 'male' ? maleNames : femaleNames;
+        let chosen = null;
+
+        // Try matching voice in target language first
+        for (const n of names) {
+          chosen = voices.find(v => v.name.includes(n) && v.lang.toLowerCase().startsWith(targetPrefix));
+          if (chosen) break;
+        }
+        // Try any voice in target language
+        if (!chosen) {
+          chosen = voices.find(v => v.lang.toLowerCase().startsWith(targetPrefix));
+        }
+        // Last resort
+        if (!chosen) chosen = voices[0];
+
+        if (chosen) {
+          utter.voice = chosen;
+          utter.lang = chosen.lang;
+          console.log('🎯 Chosen browser voice:', chosen.name, chosen.lang);
+        } else {
+          utter.lang = isHindi ? 'hi-IN' : 'en-IN';
+        }
+
+        // HIGH PITCH for female, LOW pitch for male
+        utter.pitch = gender === 'male' ? 0.4 : 1.6;
+        utter.volume = 1.0;
+
         await new Promise(res => { utter.onend = res; utter.onerror = res; speechSynthesis.speak(utter); });
       }
     } catch (e) {
@@ -265,7 +301,8 @@ export default function CallScreen({ settings, onDataChange }) {
       const utter = new SpeechSynthesisUtterance(cleanText);
       utter.rate = settings.speed;
       const isMale = ['abhijit', 'karun', 'hitesh'].includes(settings.voice);
-      utter.pitch = isMale ? 0.4 : 1.5;
+      utter.lang = 'hi-IN';
+      utter.pitch = isMale ? 0.4 : 1.6;
       speechSynthesis.speak(utter);
     }
 
